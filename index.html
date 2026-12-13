@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hairlab Face Scan</title>
+<style>
+  :root {
+    --bg: #F4F8FF; --white: #FFFFFF; --blue: #3478F6; --dark: #17243A;
+    --gray: #8290A5; --light: #EAF2FF; --border: #E2EAF5;
+    --ok: #1FA971; --warn: #E08A00; --bad: #D64545;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--dark);
+    font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; }
+  #app { max-width: 720px; margin: 0 auto; padding: 16px 16px 48px; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 8px 0 16px; }
+  .logo { font-weight: 900; color: var(--blue); letter-spacing: 1px; font-size: 20px; }
+  .sub { color: var(--gray); font-size: 12px; margin-top: 2px; }
+  h2 { margin: 0 0 6px; font-size: 22px; }
+  p { line-height: 1.55; margin: 6px 0; }
+  .card { background: var(--white); border-radius: 18px; padding: 18px; margin: 12px 0; }
+  .muted { color: var(--gray); font-size: 13px; }
+  button { font: inherit; border: 0; border-radius: 14px; padding: 14px 18px; font-weight: 800;
+    background: var(--blue); color: #fff; width: 100%; margin-top: 10px; }
+  button.secondary { background: var(--light); color: var(--blue); }
+  button.danger { background: #FDECEC; color: var(--bad); }
+  button:disabled { opacity: .45; }
+  .row { display: flex; gap: 10px; }
+  .row > button { margin-top: 10px; }
+  [hidden] { display: none !important; }
+
+  #stage { position: relative; width: 100%; background: #0d1626; border-radius: 20px; overflow: hidden; }
+  #mirror { position: relative; width: 100%; transform: scaleX(-1); }
+  #video { display: block; width: 100%; height: auto; }
+  #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #guide { position: absolute; left: 50%; top: 50%; width: 52%; height: 78%;
+    transform: translate(-50%, -50%); border: 3px dashed rgba(255,255,255,.75);
+    border-radius: 50%; pointer-events: none; transition: border-color .2s; }
+  #guide.ok { border-color: #5BE3A6; border-style: solid; }
+  #stepBadge { position: absolute; top: 10px; left: 10px; background: rgba(23,36,58,.78); color: #fff;
+    padding: 6px 12px; border-radius: 20px; font-size: 13px; font-weight: 700; }
+  #yawBadge { position: absolute; top: 10px; right: 10px; background: rgba(23,36,58,.78); color: #fff;
+    padding: 6px 12px; border-radius: 20px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  #holdWrap { position: absolute; left: 14px; right: 14px; bottom: 12px; height: 8px;
+    background: rgba(255,255,255,.3); border-radius: 8px; overflow: hidden; }
+  #holdBar { height: 100%; width: 0%; background: #5BE3A6; }
+  #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+
+  .check { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 14px; }
+  .dot { width: 20px; height: 20px; border-radius: 50%; background: var(--border); color: #fff;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+  .thumbs { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .thumb { background: var(--white); border-radius: 16px; padding: 10px; }
+  .thumb canvas { width: 100%; height: auto; border-radius: 10px; display: block; background: #0d1626; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 800; padding: 3px 9px; border-radius: 10px; margin-top: 6px; }
+  .tag.ok { background: #E3F6EE; color: var(--ok); } .tag.warn { background: #FFF1DC; color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td { padding: 5px 0; border-bottom: 1px solid var(--border); } td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  details { background: var(--white); border-radius: 14px; padding: 12px 16px; margin-top: 12px; }
+  summary { font-weight: 700; font-size: 13px; color: var(--gray); }
+  pre { white-space: pre-wrap; font-size: 11px; color: var(--dark); margin: 8px 0 0; max-height: 240px; overflow: auto; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div>
+      <div class="logo">HAIRLAB FACE SCAN</div>
+      <div class="sub">โมดูลเก็บข้อมูลใบหน้าหลายมุม • v0.2 (เตรียมข้อมูลสำหรับสร้าง 3D Mesh)</div>
+    </div>
+  </header>
+
+  <!-- INTRO -->
+  <section id="screenIntro">
+    <div class="card">
+      <h2>เก็บข้อมูลใบหน้าหลายมุม</h2>
+      <p>หน้าตรง → หมุนซ้ายทีละระดับ → หมุนขวาทีละระดับ ระบบจะเก็บภาพและ Landmark ทุกมุมที่ผ่านเกณฑ์</p>
+      <p class="muted">ก่อนเริ่ม: เก็บผมให้เห็นหน้าผากและหูทั้งสองข้าง ถอดแว่น อยู่ในที่แสงสม่ำเสมอ ไม่ยิ้ม และค่อย ๆ หมุนศีรษะโดยไม่ขยับกล้อง</p>
+    </div>
+    <div class="card">
+      <b>ความเป็นส่วนตัว</b>
+      <p class="muted">ระบบขอใช้กล้องเมื่อกดเริ่มเท่านั้น ภาพทั้งหมดอยู่ในเครื่องของคุณ ไม่มีการอัปโหลดไปที่ไหน
+      จนกว่าคุณจะกด "ส่งผลให้แอป" หรือดาวน์โหลดไฟล์เอง และกด "ลบข้อมูลสแกน" ได้ทุกเมื่อ</p>
+    </div>
+    <button id="btnStart">เริ่มสแกน</button>
+    <p id="introStatus" class="muted"></p>
+  </section>
+
+  <!-- CAPTURE -->
+  <section id="screenCapture" hidden>
+    <div id="stage">
+      <div id="mirror">
+        <video id="video" playsinline muted autoplay></video>
+        <canvas id="overlay"></canvas>
+      </div>
+      <div id="guide"></div>
+      <div id="stepBadge">1/3 หน้าตรง</div>
+      <div id="yawBadge">มุม –</div>
+      <div id="holdWrap"><div id="holdBar"></div></div>
+      <div id="flash"></div>
+    </div>
+    <div class="card">
+      <b id="stepTitle">หน้าตรง</b>
+      <p id="stepHint" class="muted"></p>
+      <div id="checks"></div>
+    </div>
+    <div class="row">
+      <button id="btnManual" class="secondary" disabled>ถ่ายตอนนี้</button>
+      <button id="btnCancel" class="secondary">ยกเลิก</button>
+    </div>
+  </section>
+
+  <!-- REVIEW -->
+  <section id="screenReview" hidden>
+    <div class="card"><h2>ตรวจภาพที่ถ่าย</h2>
+      <p class="muted">จุดสีฟ้าคือจุดบนใบหน้าที่ระบบตรวจจับได้ ควรวางตรงใบหน้าจริง ถ้าเพี้ยนให้ถ่ายใหม่</p></div>
+    <div class="thumbs" id="thumbs"></div>
+    <div class="card" id="measureCard" hidden>
+      <b>ค่าวัดเบื้องต้น (ทดลอง)</b>
+      <p class="muted" id="measureNote"></p>
+      <table id="measureTable"></table>
+    </div>
+    <button id="btnSend">ส่งผลให้แอป</button>
+    <button id="btnDownload" class="secondary">ดาวน์โหลด face-scan.json</button>
+    <button id="btnWipe" class="danger">ลบข้อมูลสแกน</button>
+    <p id="exportStatus" class="muted"></p>
+  </section>
+
+  <details id="diag" open>
+    <summary>Diagnostics (ถ้ามีปัญหา แคปส่วนนี้มาให้ผม)</summary>
+    <pre id="log"></pre>
+  </details>
+</div>
+
+<script type="module">
+/* ============================================================
+   Hairlab Face Scan v0.2
+   Output format: schema "hairlab.face-scan" version "0.1.0"
+   ============================================================ */
+const VISION_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const WASM_URL   = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL_URL  = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+const params = new URLSearchParams(location.search);
+const INCLUDE_IMAGES = params.get('images') !== '0';
+
+const $ = (id) => document.getElementById(id);
+const logEl = $('log');
+function log(msg) {
+  const t = new Date().toLocaleTimeString();
+  logEl.textContent += '[' + t + '] ' + msg + '\n';
+  logEl.scrollTop = logEl.scrollHeight;
+}
+window.addEventListener('error', (e) => log('ERROR: ' + e.message));
+window.addEventListener('unhandledrejection', (e) => log('PROMISE ERROR: ' + (e.reason && e.reason.message || e.reason)));
+
+// PURE-START
+function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+function dist2d(a, b, w, h) { return Math.hypot((a.x - b.x) * w, (a.y - b.y) * h); }
+
+// Signed yaw estimate in degrees from raw (un-mirrored) image landmarks.
+// Positive = user turned toward THEIR OWN LEFT. Approximate.
+function estimateYaw(lm) {
+  const nose = lm[1], a = lm[234], b = lm[454];
+  const mid = (a.x + b.x) / 2;
+  const half = Math.abs(b.x - a.x) / 2;
+  if (half < 1e-4) return 0;
+  const ratio = clamp((nose.x - mid) / half, -1, 1);
+  return Math.asin(ratio) * 180 / Math.PI;
+}
+
+function poseFromMatrix(m) {
+  if (!m) return null;
+  const d = 180 / Math.PI;
+  return {
+    yaw: Math.atan2(m[8], m[10]) * d,
+    pitch: Math.asin(clamp(-m[9], -1, 1)) * d,
+    roll: Math.atan2(m[1], m[5]) * d
+  };
+}
+
+function bbox(lm) {
+  let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+  for (const p of lm) {
+    if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
+    if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
+  }
+  return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
+}
+
+function irisDiameterPx(lm, w, h) {
+  const eyes = [[469, 471, 470, 472], [474, 476, 475, 477]];
+  const vals = [];
+  for (const e of eyes) {
+    vals.push(dist2d(lm[e[0]], lm[e[1]], w, h));
+    vals.push(dist2d(lm[e[2]], lm[e[3]], w, h));
+  }
+  vals.sort((p, q) => p - q);
+  return (vals[1] + vals[2]) / 2;      // median-ish
+}
+
+// Rough measurements from a FRONT view. Scale from iris (~11.7 mm). Experimental.
+function measureFront(lm, w, h) {
+  const irisPx = irisDiameterPx(lm, w, h);
+  const mm = irisPx > 1 ? 11.7 / irisPx : null;
+  const d = (i, j) => dist2d(lm[i], lm[j], w, h);
+  const px = {
+    faceWidth: d(234, 454), foreheadWidth: d(54, 284), jawWidth: d(58, 288),
+    faceHeight: d(10, 152), eyeOuterWidth: d(33, 263), eyeInnerGap: d(133, 362),
+    noseWidth: d(129, 358), mouthWidth: d(61, 291)
+  };
+  const out = { method: 'iris-scale', irisPx: +irisPx.toFixed(2), mmPerPx: mm ? +mm.toFixed(4) : null,
+    confidence: 'low', note: 'ค่าประมาณจากภาพ ±10% ขึ้นไป; faceHeight วัดจากกลางหน้าผาก ไม่ใช่ hairline',
+    px: {}, mm: {}, ratios: {} };
+  for (const k in px) { out.px[k] = +px[k].toFixed(1); if (mm) out.mm[k] = +(px[k] * mm).toFixed(1); }
+  out.ratios = {
+    heightToWidth: +(px.faceHeight / px.faceWidth).toFixed(3),
+    foreheadToFace: +(px.foreheadWidth / px.faceWidth).toFixed(3),
+    jawToFace: +(px.jawWidth / px.faceWidth).toFixed(3),
+    jawToForehead: +(px.jawWidth / px.foreheadWidth).toFixed(3)
+  };
+  return out;
+}
+// PURE-END
+
+// Seven overlapping views improve coverage for later multi-view reconstruction.
+// Yaw is an approximate pose cue, not a metric camera/depth measurement.
+const STEPS = [
+  { id: 'front', title: 'หน้าตรง 0°', min: -7, max: 7,
+    hint: 'มองกล้องตรง ๆ ศีรษะตั้งตรง ไม่ยิ้ม เห็นหน้าผากและหูทั้งสองข้าง' },
+  { id: 'left30', title: 'หันซ้ายประมาณ 30°', min: 22, max: 38,
+    hint: 'ค่อย ๆ หมุนหน้าไปทางซ้ายประมาณ 30° อย่าขยับตำแหน่งกล้อง' },
+  { id: 'left50', title: 'หันซ้ายประมาณ 50°', min: 42, max: 58,
+    hint: 'หมุนต่อไปทางซ้ายประมาณ 50° ให้เห็นแนวจมูก แก้ม และกรามด้านข้าง' },
+  { id: 'left65', title: 'หันซ้ายประมาณ 65°', min: 59, max: 74,
+    hint: 'หมุนต่อไปทางซ้ายประมาณ 65° ให้เห็นใบหูและแนวกรามด้านซ้าย หากระบบจับหน้าไม่ได้ให้กลับมามุม 50°' },
+  { id: 'right30', title: 'หันขวาประมาณ 30°', min: -38, max: -22,
+    hint: 'ค่อย ๆ หมุนหน้าไปทางขวาประมาณ 30° อย่าขยับตำแหน่งกล้อง' },
+  { id: 'right50', title: 'หันขวาประมาณ 50°', min: -58, max: -42,
+    hint: 'หมุนต่อไปทางขวาประมาณ 50° ให้เห็นแนวจมูก แก้ม และกรามด้านข้าง' },
+  { id: 'right65', title: 'หันขวาประมาณ 65°', min: -74, max: -59,
+    hint: 'หมุนต่อไปทางขวาประมาณ 65° ให้เห็นใบหูและแนวกรามด้านขวา หากระบบจับหน้าไม่ได้ให้กลับมามุม 50°' }
+];
+const CHECKS = [
+  ['face', 'พบใบหน้า'], ['size', 'ระยะห่างพอดี (ใบหน้าไม่เล็ก/ใหญ่เกินไป)'],
+  ['center', 'ใบหน้าอยู่กลางกรอบ'], ['light', 'แสงพอและสม่ำเสมอ'],
+  ['angle', 'มุมหันถูกต้อง'], ['steady', 'นิ่งอยู่']
+];
+const HOLD_MS = 1200;
+
+const state = {
+  landmarker: null, stream: null, running: false,
+  stepIndex: 0, retakeOnly: false,
+  captures: {}, last: null, history: [], okSince: 0, lastTs: 0, frame: 0, light: { ok: false, text: '' },
+  result: null
+};
+const video = $('video'), overlay = $('overlay'), octx = overlay.getContext('2d');
+const probe = document.createElement('canvas'); probe.width = 64; probe.height = 48;
+const pctx = probe.getContext('2d', { willReadFrequently: true });
+
+function show(name) {
+  for (const id of ['screenIntro', 'screenCapture', 'screenReview']) $(id).hidden = (id !== name);
+  window.scrollTo(0, 0);
+}
+
+/* ---------- model ---------- */
+async function fetchModelBytes() {
+  const sources = [];
+  if (params.get('model')) sources.push(params.get('model'));
+  sources.push('./face_landmarker.task', MODEL_URL);
+  for (const u of sources) {
+    try {
+      log('fetch model: ' + u);
+      const r = await fetch(u);
+      log('  -> status ' + r.status + ' type ' + r.type);
+      if (!r.ok) continue;
+      const b = new Uint8Array(await r.arrayBuffer());
+      if (b.length < 1000000) { log('  too small (' + b.length + ' bytes), skip'); continue; }
+      log('  ok ' + b.length + ' bytes');
+      return b;
+    } catch (e) { log('  fetch failed: ' + (e && e.message || e)); }
+  }
+  return null;
+}
+
+async function loadModel() {
+  if (state.landmarker) return true;
+  $('introStatus').textContent = 'กำลังโหลดตัวตรวจใบหน้า (ครั้งแรกอาจใช้เวลาสักครู่)...';
+  try {
+    log('page origin: ' + location.origin);
+    log('import vision bundle...');
+    const mp = await import(VISION_URL);
+    log('vision bundle ok');
+
+    for (const f of ['vision_wasm_internal.js', 'vision_wasm_internal.wasm']) {
+      try { const r = await fetch(WASM_URL + '/' + f); log('wasm file ' + f + ' -> ' + r.status); }
+      catch (e) { log('wasm file ' + f + ' FAILED: ' + (e && e.message || e)); }
+    }
+
+    const bytes = await fetchModelBytes();
+    if (!bytes) {
+      log('NO MODEL FILE. Upload face_landmarker.task next to index.html (see instructions).');
+      $('introStatus').textContent = 'ดึงไฟล์โมเดลตรวจใบหน้าไม่ได้ (ดู Diagnostics)';
+      return false;
+    }
+
+    const fileset = await mp.FilesetResolver.forVisionTasks(WASM_URL);
+    const make = (delegate) => mp.FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetBuffer: bytes, delegate },
+      runningMode: 'VIDEO', numFaces: 1,
+      outputFaceBlendshapes: false, outputFacialTransformationMatrixes: true
+    });
+    try { log('create landmarker (GPU)...'); state.landmarker = await make('GPU'); log('landmarker ready: GPU'); }
+    catch (e) { log('GPU failed: ' + (e && e.message || e) + ' -> CPU'); state.landmarker = await make('CPU'); log('landmarker ready: CPU'); }
+    state.ovalConn = mp.FaceLandmarker.FACE_LANDMARKS_FACE_OVAL || null;
+    return true;
+  } catch (e) {
+    log('MODEL LOAD FAILED: ' + (e && e.message || e));
+    $('introStatus').textContent = 'โหลดตัวตรวจใบหน้าไม่สำเร็จ (ดู Diagnostics ด้านล่าง)';
+    return false;
+  }
+}
+
+/* ---------- camera ---------- */
+async function startCamera() {
+  if (state.stream) return true;
+  try {
+    state.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false
+    });
+    video.srcObject = state.stream;
+    await video.play();
+    await new Promise((r) => { if (video.videoWidth) r(); else video.onloadedmetadata = () => r(); });
+    overlay.width = video.videoWidth; overlay.height = video.videoHeight;
+    const s = state.stream.getVideoTracks()[0].getSettings();
+    log('camera ' + video.videoWidth + 'x' + video.videoHeight + ' fps=' + (s.frameRate || '?'));
+    return true;
+  } catch (e) {
+    log('CAMERA FAILED: ' + (e && e.name) + ' ' + (e && e.message));
+    $('introStatus').textContent = 'เปิดกล้องไม่ได้: ' + (e && e.name) +
+      ' (ต้องเปิดผ่าน https และอนุญาตกล้องใน Safari)';
+    return false;
+  }
+}
+function stopCamera() {
+  state.running = false;
+  if (state.stream) { state.stream.getTracks().forEach((t) => t.stop()); state.stream = null; }
+  video.srcObject = null;
+}
+
+/* ---------- checks ---------- */
+function renderChecks(res) {
+  const box = $('checks');
+  if (!box.children.length) {
+    for (const [id, label] of CHECKS) {
+      const row = document.createElement('div'); row.className = 'check'; row.id = 'chk_' + id;
+      row.innerHTML = '<span class="dot"></span><span>' + label + '</span>';
+      box.appendChild(row);
+    }
+  }
+  for (const [id] of CHECKS) {
+    const dot = $('chk_' + id).firstChild;
+    const v = res[id];
+    dot.className = 'dot' + (v === true ? ' ok' : v === false ? ' bad' : '');
+    dot.textContent = v === true ? '✓' : v === false ? '✕' : '';
+  }
+}
+
+function sampleLight(lm) {
+  pctx.drawImage(video, 0, 0, 64, 48);
+  const b = bbox(lm);
+  const x0 = Math.floor(clamp(b.x0, 0, 1) * 64), x1 = Math.ceil(clamp(b.x1, 0, 1) * 64);
+  const y0 = Math.floor(clamp(b.y0, 0, 1) * 48), y1 = Math.ceil(clamp(b.y1, 0, 1) * 48);
+  const data = pctx.getImageData(0, 0, 64, 48).data;
+  const xm = (x0 + x1) / 2;
+  let sL = 0, nL = 0, sR = 0, nR = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * 64 + x) * 4;
+    const Y = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    if (x < xm) { sL += Y; nL++; } else { sR += Y; nR++; }
+  }
+  const mL = nL ? sL / nL : 0, mR = nR ? sR / nR : 0, mean = (mL + mR) / 2;
+  const imb = (mL + mR) ? Math.abs(mL - mR) / (mL + mR) : 1;
+  return { mean, imb };
+}
+
+function evaluate(lm, step) {
+  const r = { face: !!lm };
+  if (!lm) return { r, yaw: null };
+  const b = bbox(lm);
+  const yaw = estimateYaw(lm);
+  r.size = b.h > 0.40 && b.h < 0.80;
+  const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  r.center = Math.abs(cx - 0.5) < 0.12 && Math.abs(cy - 0.5) < 0.12;
+  if (state.frame % 6 === 0) {
+    const L = sampleLight(lm);
+    const balanced = step.id === 'front' ? L.imb < 0.22 : L.imb < 0.40;
+    state.light = { ok: L.mean > 70 && L.mean < 210 && balanced, mean: L.mean, imb: L.imb };
+  }
+  r.light = state.light.ok;
+  r.angle = yaw >= step.min && yaw <= step.max;
+  const n = lm[1];
+  state.history.push({ x: n.x, y: n.y });
+  if (state.history.length > 10) state.history.shift();
+  if (state.history.length >= 8) {
+    const xs = state.history.map((p) => p.x), ys = state.history.map((p) => p.y);
+    const move = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    r.steady = move < 0.02;
+  } else r.steady = false;
+  return { r, yaw };
+}
+
+/* ---------- draw ---------- */
+function drawLandmarks(ctx, lm, w, h, oval) {
+  ctx.fillStyle = 'rgba(52,120,246,.95)';
+  const rad = Math.max(1.4, w / 520);
+  for (const p of lm) { ctx.beginPath(); ctx.arc(p.x * w, p.y * h, rad, 0, 6.2832); ctx.fill(); }
+  if (oval) {
+    ctx.strokeStyle = 'rgba(91,227,166,.95)'; ctx.lineWidth = Math.max(2, w / 360);
+    ctx.beginPath();
+    for (const c of oval) { ctx.moveTo(lm[c.start].x * w, lm[c.start].y * h); ctx.lineTo(lm[c.end].x * w, lm[c.end].y * h); }
+    ctx.stroke();
+  }
+}
+
+/* ---------- capture loop ---------- */
+function setStep(i) {
+  state.stepIndex = i; state.okSince = 0; state.history = [];
+  const s = STEPS[i];
+  $('stepBadge').textContent = (i + 1) + '/' + STEPS.length + ' ' + s.title;
+  $('stepTitle').textContent = s.title; $('stepHint').textContent = s.hint;
+  $('holdBar').style.width = '0%';
+}
+
+function loop() {
+  if (!state.running) return;
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  if (now - state.lastTs < 55 || video.readyState < 2) return;
+  state.lastTs = now; state.frame++;
+  let res;
+  try { res = state.landmarker.detectForVideo(video, now); }
+  catch (e) { log('detect error: ' + e.message); return; }
+  const lm = res.faceLandmarks && res.faceLandmarks[0] || null;
+  const mat = res.facialTransformationMatrixes && res.facialTransformationMatrixes[0];
+  const step = STEPS[state.stepIndex];
+
+  octx.clearRect(0, 0, overlay.width, overlay.height);
+  if (lm) drawLandmarks(octx, lm, overlay.width, overlay.height, state.ovalConn);
+  const { r, yaw } = evaluate(lm, step);
+  renderChecks(r);
+  $('yawBadge').textContent = lm ? 'มุม ' + (yaw >= 0 ? '+' : '') + yaw.toFixed(0) + '° (เป้า ' + step.min + ' ถึง ' + step.max + ')' : 'มุม –';
+  state.last = lm ? { lm, yaw, matrix: mat ? Array.from(mat.data) : null, checks: Object.assign({}, r), light: Object.assign({}, state.light) } : null;
+  $('btnManual').disabled = !lm;
+
+  const allOk = lm && CHECKS.every(([id]) => r[id] === true);
+  $('guide').className = allOk ? 'ok' : '';
+  if (allOk) {
+    if (!state.okSince) state.okSince = now;
+    const p = clamp((now - state.okSince) / HOLD_MS, 0, 1);
+    $('holdBar').style.width = (p * 100) + '%';
+    if (p >= 1) capture(false);
+  } else { state.okSince = 0; $('holdBar').style.width = '0%'; }
+}
+
+function capture(manual) {
+  if (!state.last) return;
+  const step = STEPS[state.stepIndex];
+  const c = document.createElement('canvas');
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  c.getContext('2d').drawImage(video, 0, 0);
+  const flags = Object.entries(state.last.checks).filter(([, v]) => v !== true).map(([k]) => k);
+  state.captures[step.id] = {
+    view: step.id, yawDeg: +state.last.yaw.toFixed(1),
+    width: c.width, height: c.height,
+    dataUrl: c.toDataURL('image/jpeg', 0.92),
+    landmarks: state.last.lm.map((p) => [+p.x.toFixed(5), +p.y.toFixed(5), +p.z.toFixed(5)]),
+    transform: state.last.matrix ? state.last.matrix.map((v) => +v.toFixed(5)) : null,
+    poseFromMatrixDeg: poseFromMatrix(state.last.matrix),
+    manual: !!manual, qualityFlags: flags
+  };
+  log('captured ' + step.id + ' yaw=' + state.last.yaw.toFixed(1) + (flags.length ? ' flags=' + flags.join(',') : ''));
+  const f = $('flash'); f.style.opacity = '.85'; setTimeout(() => { f.style.opacity = '0'; }, 120);
+
+  const next = state.retakeOnly ? -1 : STEPS.findIndex((s) => !state.captures[s.id]);
+  state.okSince = 0; state.history = [];
+  if (next === -1) { goReview(); } else { setStep(next); }
+}
+
+/* ---------- review / export ---------- */
+function drawThumb(cap, canvas) {
+  const img = new Image();
+  img.onload = () => {
+    const w = 480, h = Math.round(480 * cap.height / cap.width);
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    drawLandmarks(ctx, cap.landmarks.map((a) => ({ x: a[0], y: a[1] })), w, h, state.ovalConn);
+  };
+  img.src = cap.dataUrl;
+}
+
+function goReview() {
+  stopCamera();
+  const box = $('thumbs'); box.innerHTML = '';
+  for (const s of STEPS) {
+    const cap = state.captures[s.id]; if (!cap) continue;
+    const div = document.createElement('div'); div.className = 'thumb';
+    const cv = document.createElement('canvas');
+    const bad = cap.qualityFlags.length > 0;
+    const meta = document.createElement('div');
+    meta.innerHTML = '<b>' + s.title + '</b> <span class="muted">มุม ≈ ' + cap.yawDeg + '°</span><br>' +
+      '<span class="tag ' + (bad ? 'warn' : 'ok') + '">' + (bad ? 'เตือน: ' + cap.qualityFlags.join(', ') : 'ผ่านครบ') + '</span>';
+    const btn = document.createElement('button'); btn.className = 'secondary'; btn.textContent = 'ถ่ายใหม่';
+    btn.onclick = () => retake(s.id);
+    div.append(cv, meta, btn); box.appendChild(div);
+    drawThumb(cap, cv);
+  }
+  buildResult();
+  show('screenReview');
+}
+
+function buildResult() {
+  const views = STEPS.map((s) => state.captures[s.id]).filter(Boolean).map((c) => ({
+    view: c.view, yawDeg: c.yawDeg, poseFromMatrixDeg: c.poseFromMatrixDeg, transform: c.transform,
+    qualityFlags: c.qualityFlags, manualCapture: c.manual,
+    image: INCLUDE_IMAGES ? { mime: 'image/jpeg', width: c.width, height: c.height, dataUrl: c.dataUrl }
+                          : { mime: 'image/jpeg', width: c.width, height: c.height, dataUrl: null },
+    landmarks: c.landmarks
+  }));
+  let measurements = null;
+  const f = state.captures.front;
+  if (f) measurements = measureFront(f.landmarks.map((a) => ({ x: a[0], y: a[1] })), f.width, f.height);
+  state.result = {
+    schema: 'hairlab.face-scan', version: '0.2.0', createdAt: new Date().toISOString(),
+    capture: {
+      source: 'mediapipe-face-landmarker', captureMode: 'seven-pose-stills', landmarkCount: 478,
+      coordinateSpace: 'normalized image coords: x right, y down (0..1, raw un-mirrored camera image); z = relative depth',
+      yawConvention: 'positive = person turned toward their own left; approximate',
+      viewsCaptured: views.map((v) => v.view),
+      reconstructionStatus: 'capture-only; no metric depth map or 3D mesh generated',
+      warning: 'Landmark z is relative depth; yaw is approximate; images require calibrated multi-view processing before geometry can be reconstructed.'
+    },
+    views, measurements, hairline: null,
+    notes: ['This file stores multi-angle RGB images and 2D/relative-Z landmarks only.', 'No generic head mesh is generated or attached.', 'A separate reconstruction stage must estimate camera/face poses, dense depth or surface points, then build the mesh.', 'Measurements are experimental estimates from the front view.']
+  };
+  window.HairlabScan.result = state.result;
+  const tbl = $('measureTable'); tbl.innerHTML = '';
+  if (measurements) {
+    $('measureCard').hidden = false;
+    $('measureNote').textContent = measurements.mmPerPx ? 'สเกลจากม่านตา (ค่าประมาณ ±10% หรือมากกว่า)' : 'วัดสเกลไม่ได้';
+    const names = { faceWidth: 'กว้างใบหน้า', foreheadWidth: 'กว้างหน้าผาก', jawWidth: 'กว้างกราม', faceHeight: 'สูงกลางหน้าผาก–คาง',
+      eyeOuterWidth: 'กว้างดวงตารวม', eyeInnerGap: 'ระยะหัวตา', noseWidth: 'กว้างจมูก', mouthWidth: 'กว้างปาก' };
+    for (const k in names) {
+      const v = measurements.mm[k]; const row = document.createElement('tr');
+      row.innerHTML = '<td>' + names[k] + '</td><td>' + (v != null ? v + ' mm' : measurements.px[k] + ' px') + '</td>';
+      tbl.appendChild(row);
+    }
+    const r = document.createElement('tr');
+    r.innerHTML = '<td>สูง/กว้าง</td><td>' + measurements.ratios.heightToWidth + '</td>'; tbl.appendChild(r);
+  }
+}
+
+async function retake(viewId) {
+  state.retakeOnly = true;
+  const i = STEPS.findIndex((s) => s.id === viewId);
+  show('screenCapture'); setStep(i);
+  if (!(await startCamera())) { show('screenReview'); return; }
+  state.running = true; loop();
+}
+
+/* ---------- emit to host app ---------- */
+function emitResult() {
+  if (!state.result) return;
+  const json = JSON.stringify({ type: 'hairlab-face-scan', payload: state.result });
+  let sent = [];
+  try { if (window.ReactNativeWebView) { window.ReactNativeWebView.postMessage(json); sent.push('ReactNativeWebView'); } } catch (e) { log('RN post failed ' + e.message); }
+  try { const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hairlabScan;
+        if (h) { h.postMessage(json); sent.push('WKWebView'); } } catch (e) { log('WK post failed ' + e.message); }
+  try { if (window.Android && window.Android.onScanResult) { window.Android.onScanResult(json); sent.push('Android'); } } catch (e) { log('Android post failed ' + e.message); }
+  try { if (window.parent && window.parent !== window) { window.parent.postMessage(json, '*'); sent.push('parent'); } } catch (e) { log('parent post failed ' + e.message); }
+  try { if (typeof window.HairlabScan.onResult === 'function') { window.HairlabScan.onResult(state.result); sent.push('callback'); } } catch (e) { log('callback failed ' + e.message); }
+  $('exportStatus').textContent = sent.length ? 'ส่งแล้วผ่าน: ' + sent.join(', ') + ' (' + Math.round(json.length / 1024) + ' KB)'
+    : 'ไม่พบแอปที่รับผล (เปิดหน้านี้แยกเดี่ยว) ใช้ปุ่มดาวน์โหลดแทน';
+  log('emit: ' + (sent.join(',') || 'no host'));
+}
+
+function downloadJson() {
+  const blob = new Blob([JSON.stringify(state.result)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'face-scan.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  $('exportStatus').textContent = 'สร้างไฟล์ face-scan.json แล้ว';
+}
+
+function wipe() {
+  state.captures = {}; state.result = null; state.last = null;
+  window.HairlabScan.result = null;
+  $('thumbs').innerHTML = ''; $('measureCard').hidden = true; $('exportStatus').textContent = 'ลบข้อมูลสแกนแล้ว';
+  stopCamera(); show('screenIntro'); $('introStatus').textContent = 'ลบข้อมูลสแกนในหน้านี้แล้ว';
+  log('wiped');
+}
+
+/* ---------- wiring ---------- */
+window.HairlabScan = { version: '0.1.0', result: null, onResult: null, start: () => $('btnStart').click() };
+
+$('btnStart').onclick = async () => {
+  $('btnStart').disabled = true;
+  state.captures = {}; state.retakeOnly = false;
+  if (!(await loadModel())) { $('btnStart').disabled = false; return; }
+  $('introStatus').textContent = 'กำลังเปิดกล้อง...';
+  if (!(await startCamera())) { $('btnStart').disabled = false; return; }
+  $('introStatus').textContent = '';
+  show('screenCapture'); setStep(0);
+  state.running = true; loop();
+  $('btnStart').disabled = false;
+};
+$('btnManual').onclick = () => capture(true);
+$('btnCancel').onclick = () => {
+  stopCamera();
+  if (state.retakeOnly && Object.keys(state.captures).length) goReview(); else show('screenIntro');
+};
+$('btnSend').onclick = emitResult;
+$('btnDownload').onclick = downloadJson;
+$('btnWipe').onclick = wipe;
+
+log('ready. secure context=' + window.isSecureContext + ' images=' + INCLUDE_IMAGES);
+if (!window.isSecureContext) $('introStatus').textContent = 'หน้านี้ไม่ได้เปิดผ่าน https กล้องจะใช้ไม่ได้';
+</script>
+</body>
+</html>
